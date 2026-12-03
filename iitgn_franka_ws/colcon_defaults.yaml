@@ -1,0 +1,9 @@
+# Picked up automatically by `colcon build` when run from this folder
+# (`franka build` and setup.sh do that for you).
+build:
+  symlink-install: true
+  cmake-args:
+    - -DCMAKE_BUILD_TYPE=Release
+    - -DBUILD_TESTING=OFF
+    - -DBUILD_TESTS=OFF        # libfranka
+    - -DBUILD_EXAMPLES=OFF     # libfranka

@@ -1,0 +1,35 @@
+# =============================================================================
+# franka_iitgn.config.yaml — robot profile. The ONE file most people edit.
+#
+# Read by:  ros2 launch franka_iitgn_bringup robot.launch.py   (= `franka up`)
+# Any value here can also be overridden on the command line, e.g.
+#   franka up robot_ip:=192.168.1.12 controller:=spring_controller
+# =============================================================================
+
+# --- Network ---------------------------------------------------------------
+robot_ip: "192.168.1.11"        # FR3 control box IP (same address you open Desk at)
+
+# --- Robot -----------------------------------------------------------------
+robot_type: "fr3"               # fr3 | fp3 | fer
+namespace: "franka"             # all topics live under /franka/...
+load_gripper: true              # Franka Hand attached?
+joint_state_rate: 200           # Hz for /franka/joint_states
+
+# --- Controllers -----------------------------------------------------------
+# Started when the robot comes up (must exist in controllers.yaml).
+# joint_velocity_controller holds still until you send velocities.
+default_controller: "joint_velocity_controller"
+
+# Loaded but NOT started, so `franka switch <name>` is instant.
+preload_controllers:
+  - spring_controller
+  - impedance_controller
+  - move_to_start_controller
+
+# Start the topic-based gripper controller alongside the arm controller.
+# (real robot only; needs load_gripper: true)
+gripper_controller: true
+
+# --- Extras ----------------------------------------------------------------
+end_effector_pose: true         # publish /franka/end_effector_pose (KDL forward kinematics)
+rviz: false                     # open RViz with the robot

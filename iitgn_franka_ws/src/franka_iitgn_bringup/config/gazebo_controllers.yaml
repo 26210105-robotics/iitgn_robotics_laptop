@@ -1,0 +1,43 @@
+# =============================================================================
+# gazebo_controllers.yaml — SIMULATION-ONLY overrides.
+#
+# In `franka up sim`, Gazebo loads controllers.yaml FIRST and then this file,
+# so only values that must differ in simulation live here. Controller names,
+# topics and everything else are identical to the real robot, so code tested
+# in Gazebo runs unchanged on the FR3.
+#
+# Works in Gazebo:  joint_velocity_controller, joint_position_controller,
+#                   impedance_controller, spring_controller,
+#                   move_to_start_controller, gravity/joint-impedance examples
+# Real robot only:  cartesian_velocity_controller, gripper_topic_controller
+#                   (they use Franka-only interfaces / the franka_gripper node)
+# =============================================================================
+
+/**:
+  controller_manager:
+    ros__parameters:
+      update_rate: 1000
+
+# Gazebo's joints have no friction model like the real arm, so the impedance
+# controller needs more damping to stay calm in simulation (Debojit's values).
+/**:
+  impedance_controller:
+    ros__parameters:
+      d_gains: [15.0, 15.0, 15.0, 15.0, 8.0, 8.0, 8.0]
+
+# Controllers that read the real robot's clock (robot_time) must be told they
+# run in Gazebo, which has no such interface.
+/**:
+  spring_controller:
+    ros__parameters:
+      gazebo: true
+
+/**:
+  joint_position_example_controller:
+    ros__parameters:
+      gazebo: true
+
+/**:
+  joint_velocity_example_controller:
+    ros__parameters:
+      gazebo: true

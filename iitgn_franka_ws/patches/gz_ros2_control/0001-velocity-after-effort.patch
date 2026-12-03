@@ -1,0 +1,22 @@
+diff --git a/gz_ros2_control/src/gz_system.cpp b/gz_ros2_control/src/gz_system.cpp
+index 98cb463..b1b0383 100644
+--- a/gz_ros2_control/src/gz_system.cpp
++++ b/gz_ros2_control/src/gz_system.cpp
+@@ -780,6 +780,17 @@ hardware_interface::return_type GazeboSimSystem::write(
+       continue;
+     }
+ 
++    // Gazebo applies a JointForceCmd in preference to a JointVelocityCmd, so a
++    // force component left over from an earlier effort controller would make
++    // every later velocity/position command (and hold_joints) ineffective.
++    if (!(this->dataPtr->joints_[i].joint_control_method & EFFORT) &&
++      this->dataPtr->ecm->Component<sim::components::JointForceCmd>(
++        this->dataPtr->joints_[i].sim_joint))
++    {
++      this->dataPtr->ecm->RemoveComponent<sim::components::JointForceCmd>(
++        this->dataPtr->joints_[i].sim_joint);
++    }
++
+     if (this->dataPtr->joints_[i].joint_control_method & VELOCITY) {
+       if (!this->dataPtr->ecm->Component<sim::components::JointVelocityCmd>(
+           this->dataPtr->joints_[i].sim_joint))

@@ -1,0 +1,42 @@
+# Upstream code this workspace builds on. Downloaded into src/upstream/ by setup.sh,
+# never committed. Every entry is pinned (tag or exact commit) so every PC builds the
+# same code. To upgrade Franka: change the versions here, run `franka setup` again.
+#
+# Source of truth: franka_ros2 v3.6.1 (ROS 2 Jazzy) and its dependency.repos.
+repositories:
+  franka_ros2:
+    type: git
+    url: https://github.com/frankarobotics/franka_ros2.git
+    version: v3.6.1
+  libfranka:
+    type: git
+    url: https://github.com/frankarobotics/libfranka.git
+    version: 0.20.5
+  franka_description:
+    type: git
+    url: https://github.com/frankarobotics/franka_description.git
+    version: 2.9.0
+  ros2_control:
+    type: git
+    url: https://github.com/ros-controls/ros2_control.git
+    version: efd8868c3c773c8e1d9ec3ae5066041ec4c2edcc   # jazzy branch, 2026-12-03
+  gz_ros2_control:
+    type: git
+    url: https://github.com/ros-controls/gz_ros2_control.git
+    version: b005b2e183a9c29d74d6d9caabea314864a422f3   # jazzy branch, 2026-12-03
+  olvx_descriptions_module:
+    type: git
+    url: https://github.com/olive-robotics/olvx_descriptions_module.git
+    version: c3444ed7742305ecda813433371ee2113abc7a44   # main, 2026-12-03
+  ros2_robotiq_gripper:
+    type: git
+    url: https://github.com/PickNikRobotics/ros2_robotiq_gripper.git
+    version: a5e1405098166dd9bd63fd24b3c03173fc1cb984   # main, 2026-12-03
+  serial:
+    type: git
+    url: https://github.com/tylerjw/serial.git
+    version: d8d160678aa0b31cdf467c052b954fa287cc6cdf   # ros2, 2026-12-03
+  zed_description:
+    type: git
+    url: https://github.com/stereolabs/zed-ros2-description.git
+    version: 0.1.3

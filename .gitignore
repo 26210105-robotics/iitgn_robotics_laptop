@@ -1,0 +1,14 @@
+# colcon output (every workspace)
+build/
+install/
+log/
+
+# Upstream sources are fetched by setup.sh from the pinned *.repos files
+iitgn_*_ws/src/upstream/
+
+# Python / editors
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# =============================================================================
+# franka - one command for the IITGN Franka workspace.  `franka help` for usage.
+# =============================================================================
+set -o pipefail
+
+WS="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PROFILE="$WS/src/franka_iitgn_bringup/config/franka_iitgn.config.yaml"
+
+usage() {
+    cat <<EOF
+franka - IITGN Franka FR3 workspace ($WS)
+
+Terminal 1 (robot):
+  franka up                 real robot (FCI must be active in Desk)
+  franka up sim             Gazebo simulation, same topics and controllers
+  franka up mock            no robot, no physics: quick check of code and topics
+  franka up ... k:=v        any launch override, e.g.  controller:=impedance_controller
+                            robot_ip:=192.168.1.12  rviz:=true  load_gripper:=false
+
+Terminal 2 (anything else, any folder):
+  franka status             active controller, joints, end-effector, external force
+  franka list               loaded controllers and their state
+  franka switch <name>      make <name> the active arm controller (loads it if needed)
+  franka home               drive to the ready pose, then restore the controller
+  franka topics             list /franka topics
+  franka rviz               RViz view of the running robot
+  franka kill               stop every Franka process (after a crash / closed terminal)
+  franka teleop joint|cartesian   keyboard / gamepad teleop (Debojit's scripts)
+
+Workspace:
+  franka setup              fetch pinned sources, install deps, build (first time)
+  franka build [all]        rebuild IITGN packages (or everything) after editing
+  franka doctor             check RT kernel, permissions, network, robot reachability
+  franka cd                 print the workspace path:  cd \$(franka cd)
+
+Your own code: source $WS/env.sh  (or: iitgn use franka),
+then  python3 my_script.py  with  from franka_iitgn_py import Franka
+EOF
+}
+
+load_env() {
+    # shellcheck disable=SC1091
+    source "$WS/env.sh" || exit 1
+    [ -f "$WS/install/setup.bash" ] || { echo "Run 'franka setup' first." >&2; exit 1; }
+}
+
+profile_value() {   # profile_value <key>
+    python3 - "$PROFILE" "$1" <<'PY' 2>/dev/null
+import sys, yaml
+print(yaml.safe_load(open(sys.argv[1])).get(sys.argv[2], ''))
+PY
+}
+
+# Every node our launch starts lives in /<namespace>; Gazebo and the clock bridge do not.
+ns_pattern() { echo "__ns:=/${FRANKA_NAMESPACE:-franka}( |$)"; }
+leftovers() {
+    pgrep -f -- "$(ns_pattern)" >/dev/null || pgrep -f "franka_iitgn_bringup robot.launch.py" >/dev/null
+}
+kill_all() {
+    local patterns=("franka_iitgn_bringup robot.launch.py" "franka_iitgn_bringup example_iitgn.launch.py"
+                    "$(ns_pattern)" "gz sim -r empty.sdf" "parameter_bridge /clock@")
+    local p
+    for p in "${patterns[@]}"; do pkill -INT -f -- "$p" 2>/dev/null; done
+    sleep 2
+    for p in "${patterns[@]}"; do pkill -KILL -f -- "$p" 2>/dev/null; done
+    ros2 daemon stop >/dev/null 2>&1
+    for _ in 1 2 3 4 5 6; do leftovers || break; sleep 0.5; done
+    if leftovers; then
+        echo "some processes survived:"
+        pgrep -af -- "$(ns_pattern)"; pgrep -af "franka_iitgn_bringup robot.launch.py"
+        return 1
+    fi
+    echo "all Franka processes stopped"
+}
+
+ok()   { printf '  \033[32m[ok]\033[0m   %s\n' "$*"; }
+bad()  { printf '  \033[31m[fix]\033[0m  %s\n' "$*"; }
+note() { printf '  \033[33m[note]\033[0m %s\n' "$*"; }
+
+doctor() {
+    echo "System"
+    if grep -q 'VERSION_ID="24.04"' /etc/os-release; then ok "Ubuntu 24.04"
+    else bad "Ubuntu 24.04 expected (found $(grep -oP '(?<=VERSION_ID=")[^"]+' /etc/os-release))"; fi
+    if [ -f /opt/ros/jazzy/setup.bash ]; then ok "ROS 2 Jazzy installed"
+    else bad "ROS 2 Jazzy missing - run common/setup/setup_ubuntu2404.sh"; fi
+    if [ -f "$WS/install/setup.bash" ]; then ok "workspace built"
+    else bad "workspace not built - run: franka setup"; fi
+
+    echo "Real-time (needed for the real robot only)"
+    if uname -v | grep -q PREEMPT_RT; then ok "real-time kernel ($(uname -r))"
+    else bad "not a real-time kernel - sudo pro enable realtime-kernel, then reboot"; fi
+    if id -nG | grep -qw realtime; then ok "user in 'realtime' group"
+    else bad "add yourself: sudo usermod -aG realtime \$USER  (then log out/in)"; fi
+    rt=$(ulimit -r)
+    if [ "$rt" = unlimited ] || [ "$rt" -ge 90 ] 2>/dev/null; then ok "real-time priority allowed (ulimit -r = $rt)"
+    else bad "ulimit -r is $rt - log out and back in after setup_ubuntu2404.sh"; fi
+    gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)
+    if [ "$gov" = performance ]; then ok "CPU governor: performance"
+    else note "CPU governor is '$gov'; for fewer communication errors: powerprofilesctl set performance"; fi
+
+    echo "Network"
+    ip_robot=$(profile_value robot_ip); ip_robot=${ip_robot:-192.168.1.11}
+    subnet=${ip_robot%.*}
+    if ! command -v ip >/dev/null; then note "cannot list network addresses ('ip' missing)"
+    elif ip -4 -o addr | grep -q " ${subnet//./\\.}\."; then ok "this PC has an address on ${subnet}.x"
+    else bad "no address on ${subnet}.x - set the Ethernet port to ${subnet}.2/24 (Settings > Network > Wired > IPv4 > Manual)"; fi
+    if ping -c 1 -W 1 "$ip_robot" >/dev/null 2>&1; then
+        ok "robot answers at $ip_robot"
+        note "in Desk (https://$ip_robot): unlock the joints and activate FCI before 'franka up'"
+    else bad "robot not reachable at $ip_robot (powered on? cable in the control box, not the arm base?)"; fi
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+    up)
+        mode=real
+        case "${1:-}" in real|sim|mock) mode=$1; shift ;; esac
+        load_env
+        if leftovers; then
+            echo "Franka processes from an earlier run are still alive (crashed or closed terminal?)." >&2
+            echo "They would mix with the new robot. Stop them first:  franka kill" >&2
+            exit 1
+        fi
+        exec ros2 launch franka_iitgn_bringup robot.launch.py "mode:=$mode" "$@" ;;
+    kill)
+        kill_all ;;
+    status|list|switch|home)
+        load_env
+        exec python3 -m franka_iitgn_py.cli "$cmd" "$@" ;;
+    topics)
+        load_env
+        ros2 topic list | grep "^/${FRANKA_NAMESPACE}/\|_command$" ;;
+    rviz)
+        load_env
+        exec ros2 launch franka_iitgn_bringup display.launch.py "$@" ;;
+    teleop)
+        load_env
+        case "${1:-}" in
+            joint)     exec ros2 run franka_iitgn_py franka_joint_telop ;;
+            cartesian) exec ros2 run franka_iitgn_py franka_cartesian_teleopv2 ;;
+            *) echo "usage: franka teleop joint|cartesian" >&2; exit 2 ;;
+        esac ;;
+    setup)
+        exec "$WS/setup.sh" "$@" ;;
+    build)
+        # shellcheck disable=SC1091
+        source /opt/ros/jazzy/setup.bash
+        cd "$WS" || exit 1
+        if [ "${1:-}" = all ]; then
+            shift
+            exec colcon build --packages-up-to franka_iitgn_bringup franka_iitgn_py "$@"
+        fi
+        exec colcon build --packages-select iitgn_controllers franka_kdl_broadcaster \
+            franka_iitgn_bringup franka_iitgn_py "$@" ;;
+    doctor)
+        doctor ;;
+    cd)
+        echo "$WS" ;;
+    help|-h|--help)
+        usage ;;
+    *)
+        echo "unknown command: $cmd" >&2; usage; exit 2 ;;
+esac

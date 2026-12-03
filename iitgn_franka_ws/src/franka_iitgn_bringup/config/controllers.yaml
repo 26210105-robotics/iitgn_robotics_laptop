@@ -1,0 +1,236 @@
+# =============================================================================
+# controllers.yaml — every controller the REAL robot (and mock mode) can run.
+#
+# Namespace-agnostic: the /** blocks match any namespace, so the same file
+# works for /franka (this workspace) and later for /left, /right (dual arm).
+#
+# Edit and relaunch — no rebuild or copying needed (workspace is built with
+# --symlink-install).  Only ONE arm controller can be active at a time;
+# gripper_topic_controller and the broadcasters can run alongside it.
+# =============================================================================
+
+/**:
+  controller_manager:
+    ros__parameters:
+      update_rate: 1000          # Hz — the Franka control loop rate
+      thread_priority: 97        # real-time priority (needs the RT kernel + realtime group)
+      overruns:
+        manage: false
+        print_warnings: false
+
+      # --- Broadcasters (always running) ------------------------------------
+      joint_state_broadcaster:
+        type: joint_state_broadcaster/JointStateBroadcaster
+      franka_robot_state_broadcaster:
+        type: franka_robot_state_broadcaster/FrankaRobotStateBroadcaster
+        state_interfaces:
+          robot_state
+
+      # --- IITGN controllers --------------------------------------------------
+      joint_velocity_controller:
+        type: iitgn_controllers/JointVelocityController
+      joint_position_controller:
+        type: iitgn_controllers/JointPositionController
+      cartesian_velocity_controller:
+        type: iitgn_controllers/CartesianVelocityController
+      impedance_controller:
+        type: iitgn_controllers/ImpedanceController
+      spring_controller:
+        type: iitgn_controllers/SpringController
+      move_to_start_controller:
+        type: iitgn_controllers/MoveToStartController
+      gripper_topic_controller:
+        type: iitgn_controllers/GripperTopicController
+
+      # --- Franka example controllers (demos / quick tests) -----------------
+      gravity_compensation_example_controller:
+        type: franka_example_controllers/GravityCompensationExampleController
+      move_to_start_example_controller:
+        type: franka_example_controllers/MoveToStartExampleController
+      joint_impedance_example_controller:
+        type: franka_example_controllers/JointImpedanceExampleController
+      joint_impedance_with_ik_example_controller:
+        type: franka_example_controllers/JointImpedanceWithIKExampleController
+      joint_position_example_controller:
+        type: franka_example_controllers/JointPositionExampleController
+      joint_velocity_example_controller:
+        type: franka_example_controllers/JointVelocityExampleController
+      cartesian_pose_example_controller:
+        type: franka_example_controllers/CartesianPoseExampleController
+      cartesian_velocity_example_controller:
+        type: franka_example_controllers/CartesianVelocityExampleController
+      cartesian_orientation_example_controller:
+        type: franka_example_controllers/CartesianOrientationExampleController
+      cartesian_elbow_example_controller:
+        type: franka_example_controllers/CartesianElbowExampleController
+      cartesian_pose_elbow_example_controller:
+        type: franka_example_controllers/CartesianElbowExampleController
+      elbow_example_controller:
+        type: franka_example_controllers/ElbowExampleController
+      model_example_controller:
+        type: franka_example_controllers/ModelExampleController
+      gripper_example_controller:
+        type: franka_example_controllers/GripperExampleController
+
+
+# =============================================================================
+# Broadcasters
+# =============================================================================
+/**:
+  franka_robot_state_broadcaster:
+    ros__parameters:
+      convenience_publish_rate: 1000   # Hz for current_pose, wrenches, etc.
+
+/**:
+  joint_state_broadcaster:
+    ros__parameters:
+      joints:
+        - fr3_joint1
+        - fr3_joint2
+        - fr3_joint3
+        - fr3_joint4
+        - fr3_joint5
+        - fr3_joint6
+        - fr3_joint7
+
+
+# =============================================================================
+# IITGN controllers
+# =============================================================================
+/**:
+  joint_velocity_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      # Command topic: <namespace>/joint_velocity_controller/commands
+      #   std_msgs/Float64MultiArray, 7 joint velocities [rad/s]
+
+/**:
+  cartesian_velocity_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      # Command topic: <namespace>/cartesian_velocity_command  (geometry_msgs/Twist)
+
+/**:
+  joint_position_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      kp_gains: [400.0, 400.0, 400.0, 400.0, 250.0, 150.0, 50.0]
+      kd_gains: [30.0, 30.0, 30.0, 30.0, 20.0, 15.0, 5.0]
+      ki_gains: [10.0, 10.0, 10.0, 10.0, 5.0, 5.0, 2.0]
+      target_position: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785]
+      control_mode: "position_control"
+      trajectory_duration: 5.0
+      motion_amplitude: 0.5
+      motion_frequency: 0.2
+      # sensor_msgs/JointState on /joint_position_command
+      # (+ _pose: PoseStamped, + _config: String)
+      command_topic: "/joint_position_command"
+
+/**:
+  impedance_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      # Pose / joint / config commands:
+      #   /impedance_command          (geometry_msgs/PoseStamped)
+      #   /impedance_command_joint    (sensor_msgs/JointState)
+      #   /impedance_command_config   (std_msgs/String)
+      command_topic: "/impedance_command"
+      # Also follows the joint-velocity topic, so velocity scripts work unchanged.
+      # Relative name -> resolves to <namespace>/joint_velocity_controller/commands
+      cmd_topic: "joint_velocity_controller/commands"
+      # Gains (k = 0 -> pure damping, the arm can be pushed around)
+      k_gains: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      d_gains: [2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 0.5]
+      m_gains: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      # position_impedance | trajectory_impedance | sinusoidal_impedance | compliant_motion
+      impedance_mode: "compliant_motion"
+      compliance_factor: 0.5
+      motion_amplitude: 0.3
+      motion_frequency: 0.2
+      target_position: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785]
+      trajectory_duration: 5.0
+      velocity_filter_alpha: 0.1
+
+/**:
+  gripper_topic_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      # std_msgs/String on <namespace>/gripper_topic_controller/gripper_command:
+      #   open | close | stop | grasp_force:<N> | smart_grasp:<N> | force_control_on | force_control_off
+      gripper_command_topic: "~/gripper_command"
+      gripper_open_width: 0.08
+      gripper_close_width: 0.04
+      gripper_speed: 0.1
+      gripper_force: 10.0
+      epsilon_inner: 0.03
+      epsilon_outer: 0.03
+
+/**:
+  move_to_start_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      k_gains: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0]
+      d_gains: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0]
+
+# --- Spring controller (Cartesian impedance) --------------------------------
+# All parameters are read from here. Most can also be changed while running:
+#   ros2 param set /franka/spring_controller cartesian_stiffness "[200.,200.,200.,20.,20.,20.]"
+/**:
+  spring_controller:
+    ros__parameters:
+      arm_id: "fr3"
+      # position_impedance   : hold the EE pose captured at activation
+      # trajectory_impedance : smooth min-jerk move to external target
+      # compliant_motion     : low stiffness, easily backdriveable
+      impedance_mode: "position_impedance"
+      # Stiffness [tx, ty, tz, rx, ry, rz]  (N/m, Nm/rad). Lower = softer.
+      cartesian_stiffness: [270.0, 270.0, 280.0, 15.0, 15.0, 15.0]
+      # Damping — keep D = 2*sqrt(K) per axis (critical damping)
+      cartesian_damping: [25.0, 25.0, 27.0, 7.75, 7.75, 7.75]
+      # Keeps the elbow near q_d_nullspace without moving the end-effector
+      nullspace_stiffness: 0.5
+      q_d_nullspace: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785]
+      filter_gain: 0.05            # desired-pose smoothing (~20 ms lag)
+      velocity_filter_alpha: 0.1   # joint-velocity low-pass for the damping term
+      delta_tau_max: 1.0           # max torque change per 1 ms cycle [Nm]
+      cmd_timeout_sec: 0.025       # no command for 25 ms -> stop cleanly
+      compliance_factor: 0.5       # stiffness scale in compliant_motion mode
+      trajectory_duration: 5.0     # [s] for trajectory_impedance moves
+      # PoseStamped on /spring_command (+ _joint: JointState, + _config: String)
+      command_topic: "/spring_command"
+      # Also follows joint-velocity commands (relative -> <namespace>/joint_velocity_controller/commands)
+      cmd_topic: "joint_velocity_controller/commands"
+
+
+# =============================================================================
+# Franka example controllers
+# =============================================================================
+/**:
+  joint_impedance_example_controller:
+    ros__parameters:
+      k_gains: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      d_gains: [2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 0.5]
+
+/**:
+  joint_impedance_with_ik_example_controller:
+    ros__parameters:
+      k_gains: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0]
+      d_gains: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0]
+
+/**:
+  move_to_start_example_controller:
+    ros__parameters:
+      k_gains: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0]
+      d_gains: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0]
+
+/**:
+  elbow_example_controller:
+    ros__parameters:
+      joints:
+        - fr3_joint1
+        - fr3_joint2
+        - fr3_joint3
+        - fr3_joint4
+        - fr3_joint5
+        - fr3_joint6
+        - fr3_joint7
