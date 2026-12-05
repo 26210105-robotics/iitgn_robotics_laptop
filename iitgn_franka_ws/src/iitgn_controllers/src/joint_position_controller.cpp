@@ -210,6 +210,10 @@ CallbackReturn JointPositionController::on_activate(
   } else {
     q_target_ = q_initial_;  // Default to current position
   }
+  // position_control holds where the arm is now. (It used to jump straight to
+  // target_position with full gain - a violent move if the arm was elsewhere.
+  // Use `franka home` / move_to_start_controller to go to the ready pose.)
+  q_hold_ = q_initial_;
   
   // Reset time and filters
   elapsed_time_ = 0.0;
@@ -278,6 +282,7 @@ void JointPositionController::calculateDesiredTrajectory() {
       if (position_error.norm() < 0.01 && t_normalized >= 1.0) {
         external_command_active_ = false;
         external_trajectory_time_ = 0.0;
+        q_hold_ = external_q_target_;   // keep holding the target we just reached
         RCLCPP_INFO(get_node()->get_logger(), "External command target reached");
       }
       return;
@@ -287,8 +292,8 @@ void JointPositionController::calculateDesiredTrajectory() {
   // Built-in trajectory modes
   switch (control_mode_) {
     case POSITION_CONTROL:
-      // Hold target position
-      q_desired_ = q_target_;
+      // Hold the activation pose, or the last external target reached
+      q_desired_ = q_hold_;
       dq_desired_.setZero();
       ddq_desired_.setZero();
       break;
@@ -471,6 +476,7 @@ void JointPositionController::configCallback(const std_msgs::msg::String::Shared
     external_command_active_ = false;
     direct_tracking_mode_ = false;
     q_target_ = q_;  // Hold current position
+    q_hold_ = q_;
     position_error_integral_.setZero();  // Reset integral term
     RCLCPP_INFO(get_node()->get_logger(), "Emergency stop activated");
   }
@@ -493,7 +499,7 @@ void JointPositionController::configCallback(const std_msgs::msg::String::Shared
   }
   else if (command.find("trajectory_duration:") == 0) {
     try {
-      double new_duration = std::stod(command.substr(19));
+      double new_duration = std::stod(command.substr(20));  // len("trajectory_duration:")
       trajectory_duration_ = std::max(0.1, new_duration);
       RCLCPP_INFO(get_node()->get_logger(), "Trajectory duration changed to: %.2f seconds", trajectory_duration_);
     } catch (const std::exception& e) {

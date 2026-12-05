@@ -77,4 +77,4 @@ _iitgn_complete_use() {
     fi
 }
 complete -F _iitgn_complete_use iitgn 2>/dev/null
-complete -W "up status list switch home topics rviz kill teleop setup build doctor cd help" franka 2>/dev/null
+complete -W "up status list switch home recover record bag bag2csv topics rviz kill teleop examples setup build doctor cd help" franka 2>/dev/null

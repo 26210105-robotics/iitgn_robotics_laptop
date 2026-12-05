@@ -44,6 +44,28 @@ _BEST_EFFORT = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                           history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
+# Text commands accepted by each IITGN controller (see README_franka.md).
+_CONFIG_TOPICS = {
+    'spring_controller': '/spring_command_config',
+    'impedance_controller': '/impedance_command_config',
+    'joint_position_controller': '/joint_position_command_config',
+}
+
+
+def confirm(message: str = 'The robot will move.'):
+    """Ask the person at the keyboard before moving the robot.
+
+    Skipped when the script is not run from a terminal, or with FRANKA_YES=1.
+    """
+    import sys
+    if os.environ.get('FRANKA_YES') == '1' or not sys.stdin.isatty():
+        return
+    try:
+        input(f'{message} Keep a hand on the emergency stop. Press Enter to start (Ctrl+C to cancel) ')
+    except (KeyboardInterrupt, EOFError):
+        raise SystemExit('cancelled')
+
+
 class _Gripper:
     """Franka Hand via gripper_topic_controller (real robot)."""
 
@@ -98,6 +120,7 @@ class Franka:
         self._q = None
         self._dq = None
         self._tau = None
+        self._stamp = None          # ROS time of the last joint state [s]
         self._joint_names = [f'fr3_joint{i}' for i in range(1, 8)]
         self._ee_pose: Optional[PoseStamped] = None
         self._franka_pose: Optional[PoseStamped] = None
@@ -120,6 +143,9 @@ class Franka:
         self._cvel_pub = node.create_publisher(Twist, f'{ns}/cartesian_velocity_command', 10)
         self._spring_pub = node.create_publisher(PoseStamped, '/spring_command', 10)
         self._jpos_pub = node.create_publisher(JointState, '/joint_position_command', 10)
+        self._config_pubs = {
+            name: node.create_publisher(String, topic, 10) for name, topic in _CONFIG_TOPICS.items()
+        }
 
         # --- controller manager -------------------------------------------------
         self._list_cli = node.create_client(ListControllers, f'{ns}/controller_manager/list_controllers')
@@ -146,6 +172,7 @@ class Franka:
             return
         order = [idx[n] for n in self._joint_names]
         with self._lock:
+            self._stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             self._q = np.array([msg.position[i] for i in order])
             self._dq = np.array([msg.velocity[i] for i in order]) if msg.velocity else np.zeros(7)
             self._tau = np.array([msg.effort[i] for i in order]) if msg.effort else np.zeros(7)
@@ -291,6 +318,47 @@ class Franka:
                 raise TimeoutError(f'{client.srv_name} did not answer')
             time.sleep(0.01)
         return future.result()
+
+    def config(self, controller: str, command: str):
+        """Send a text command to an IITGN controller, e.g.
+        config('spring_controller', 'stop')  or  config('joint_position_controller', 'home').
+        """
+        if controller not in self._config_pubs:
+            raise ValueError(f'no config topic for {controller}; choose from {list(self._config_pubs)}')
+        self._config_pubs[controller].publish(String(data=command))
+
+    @property
+    def mode(self) -> str:
+        """'sim' (Gazebo), 'mock' or 'real' - worked out from what is running."""
+        topics = dict(self.node.get_topic_names_and_types())
+        if '/clock' in topics:
+            return 'sim'
+        if 'franka_robot_state_broadcaster' not in self.controllers():
+            return 'mock'
+        return 'real'
+
+    def snapshot(self) -> dict:
+        """Everything the robot reports right now, as plain numbers (None if not available)."""
+        def pose(msg):
+            if msg is None:
+                return None
+            p, o = msg.pose.position, msg.pose.orientation
+            return [p.x, p.y, p.z, o.x, o.y, o.z, o.w]
+        with self._lock:
+            out = {
+                'ros_time': self._stamp,
+                'q': None if self._q is None else self._q.tolist(),
+                'dq': None if self._dq is None else self._dq.tolist(),
+                'tau': None if self._tau is None else self._tau.tolist(),
+                'ee_pose': pose(self._ee_pose),
+                'franka_pose': pose(self._franka_pose),
+            }
+            wrench = self._wrench
+        out['wrench'] = None if wrench is None else [
+            wrench.wrench.force.x, wrench.wrench.force.y, wrench.wrench.force.z,
+            wrench.wrench.torque.x, wrench.wrench.torque.y, wrench.wrench.torque.z]
+        out['gripper_width'] = self.gripper.width
+        return out
 
     def controllers(self) -> dict:
         """{name: state} for every loaded controller."""

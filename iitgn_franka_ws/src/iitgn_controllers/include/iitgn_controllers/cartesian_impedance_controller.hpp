@@ -141,6 +141,8 @@ class SpringController : public controller_interface::ControllerInterface {
 
   Eigen::Vector3d    initial_position_;
   Eigen::Quaterniond initial_orientation_;
+  Eigen::Vector3d    hold_position_;     // pose held when no command is running
+  Eigen::Quaterniond hold_orientation_;
   Eigen::Vector3d    trajectory_start_position_;
   Eigen::Quaterniond trajectory_start_orientation_;
   Eigen::Vector3d    external_position_target_;

@@ -79,6 +79,7 @@ private:
   Vector7d dq_desired_;           // Desired joint velocities
   Vector7d ddq_desired_;          // Desired joint accelerations
   Vector7d q_target_;             // Target joint positions
+  Vector7d q_hold_;               // Pose held in position_control mode
   Vector7d q_initial_;            // Initial joint positions
   Vector7d position_error_integral_; // Integral of position error
   

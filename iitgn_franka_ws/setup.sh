@@ -59,9 +59,9 @@ rosdep update --rosdistro jazzy >/dev/null || warn "rosdep update failed (offlin
 # zed_wrapper: only needed by Franka's vision kit, which this workspace does not use.
 rosdep install --from-paths src --ignore-src --rosdistro jazzy -y -r \
     --skip-keys "zed_wrapper"
-# Teleop extras (keyboard / gamepad). Not needed to run the robot.
-sudo apt-get install -y python3-pygame python3-pynput >/dev/null \
-    || warn "python3-pygame / python3-pynput not installed - teleop scripts will not run"
+# Extras: teleop (keyboard / gamepad) and plotting. Not needed to run the robot.
+sudo apt-get install -y python3-pygame python3-pynput python3-matplotlib >/dev/null \
+    || warn "python3-pygame / pynput / matplotlib not installed - teleop and plotting examples will not run"
 
 # -----------------------------------------------------------------------------
 step 4/4 "Build"
@@ -74,6 +74,9 @@ workers=$(( jobs >= 4 ? 2 : 1 ))
 export MAKEFLAGS="-j$(( jobs / workers ))"
 echo "  ${mem_gb} GB RAM, ${cores} cores -> ${workers} packages at a time, MAKEFLAGS=${MAKEFLAGS}"
 
+# The Python package is rebuilt from scratch (2 s): after files are renamed or
+# removed, colcon's symlink install would otherwise fail on the old names.
+rm -rf build/franka_iitgn_py install/franka_iitgn_py
 colcon build --parallel-workers "$workers" \
     --packages-up-to franka_iitgn_bringup franka_iitgn_py
 

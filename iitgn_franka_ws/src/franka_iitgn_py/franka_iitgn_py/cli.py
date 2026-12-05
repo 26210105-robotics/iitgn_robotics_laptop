@@ -64,6 +64,23 @@ def cmd_status(robot: Franka, _args):
     print('ext. force [N] : ' + ('- (not in mock)' if w is None else ' '.join(f'{v:+.1f}' for v in w[:3])))
 
 
+def cmd_record(robot: Franka, args):
+    from franka_iitgn_py.recorder import Recorder
+    if not robot.wait_until_ready(10.0):
+        raise RuntimeError('no joint states - is the robot up?')
+    rec = Recorder(robot, args.file, rate_hz=args.rate).start()
+    print(f'recording {args.rate:g} rows/s to {os.path.abspath(args.file)} '
+          + (f'for {args.seconds:g} s' if args.seconds else '- press Ctrl+C to stop'))
+    try:
+        end = time.time() + args.seconds if args.seconds else float('inf')
+        while time.time() < end:
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    rec.stop()
+    print(f'saved {rec.rows} rows')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='franka')
     parser.add_argument('--namespace', default=os.environ.get('FRANKA_NAMESPACE', 'franka'))
@@ -73,7 +90,27 @@ def main(argv=None):
     sw.add_argument('name')
     sub.add_parser('home', help='drive to the ready pose, then restore the controller')
     sub.add_parser('status', help='controller, joints, end-effector, external force')
+    rec = sub.add_parser('record', help='save robot state to a CSV file')
+    rec.add_argument('file', nargs='?', default=time.strftime('franka_%Y%m%d_%H%M%S.csv'))
+    rec.add_argument('--seconds', type=float, default=0.0, help='stop after this long (default: Ctrl+C)')
+    rec.add_argument('--rate', type=float, default=100.0, help='rows per second (default 100)')
+    bag = sub.add_parser('bag', help='record all Franka topics at full rate (ros2 bag)')
+    bag.add_argument('name', nargs='?', default=time.strftime('franka_bag_%Y%m%d_%H%M%S'))
+    bag.add_argument('--all', action='store_true', help='record every topic, not just Franka ones')
+    b2c = sub.add_parser('bag2csv', help='convert a recorded bag to one CSV per topic')
+    b2c.add_argument('bag')
+    b2c.add_argument('--out', default='', help='output folder (default: <bag>_csv)')
     args = parser.parse_args(argv)
+
+    # These two do not need a connection to the robot.
+    if args.cmd == 'bag':
+        from franka_iitgn_py.bag_tools import record
+        sys.exit(record(args.name, args.namespace.strip('/'), all_topics=args.all))
+    if args.cmd == 'bag2csv':
+        from franka_iitgn_py.bag_tools import bag_to_csv
+        for path in bag_to_csv(args.bag, args.out):
+            print('wrote', path)
+        return
 
     robot = Franka(namespace=args.namespace)
     try:
@@ -81,7 +118,8 @@ def main(argv=None):
             print('no joint states yet - is the robot up?')
         elif args.cmd == 'status':
             time.sleep(0.3)   # let pose / wrench topics arrive
-        {'list': cmd_list, 'switch': cmd_switch, 'home': cmd_home, 'status': cmd_status}[args.cmd](robot, args)
+        {'list': cmd_list, 'switch': cmd_switch, 'home': cmd_home, 'status': cmd_status,
+         'record': cmd_record}[args.cmd](robot, args)
     except (RuntimeError, TimeoutError) as e:
         sys.exit(f'error: {e}')
     finally:

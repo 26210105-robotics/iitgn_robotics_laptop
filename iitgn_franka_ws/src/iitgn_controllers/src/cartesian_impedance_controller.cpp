@@ -82,6 +82,8 @@ SpringController::update(const rclcpp::Time& time, const rclcpp::Duration& perio
     std::tie(initial_orientation_, initial_position_) =
         franka_cartesian_pose_->getCurrentOrientationAndTranslation();
 
+    hold_position_                = initial_position_;
+    hold_orientation_             = initial_orientation_;
     position_d_target_            = initial_position_;
     orientation_d_target_         = initial_orientation_;
     position_d_                   = initial_position_;
@@ -547,8 +549,9 @@ void SpringController::calculateDesiredCartesianTrajectory(const rclcpp::Time& t
     if (t >= 1.0 && (external_position_target_ - position_d_).norm() < 0.005) {
       // Hold the pose we just reached. Without this, internal mode falls back to
       // the pose latched at activation and the arm drives itself back there.
-      initial_position_         = external_position_target_;
-      initial_orientation_      = external_orientation_target_;
+      // (initial_* stays the activation pose, used by the "home" command.)
+      hold_position_            = external_position_target_;
+      hold_orientation_         = external_orientation_target_;
       external_command_active_  = false;
       external_trajectory_time_ = 0.0;
       RCLCPP_INFO(get_node()->get_logger(), "Cartesian target reached.");
@@ -565,16 +568,16 @@ void SpringController::calculateDesiredCartesianTrajectory(const rclcpp::Time& t
 
   switch (impedance_mode_) {
     case POSITION_IMPEDANCE:
-      position_d_target_    = initial_position_;
-      orientation_d_target_ = initial_orientation_;
+      position_d_target_    = hold_position_;
+      orientation_d_target_ = hold_orientation_;
       break;
 
     case TRAJECTORY_IMPEDANCE: {
       const double T = std::max(traj_dur, 1e-3);
       const double t = std::min(elapsed_time_ / T, 1.0);
       const double s = 3.0 * t * t - 2.0 * t * t * t;
-      position_d_target_    = initial_position_ + s * (external_position_target_ - initial_position_);
-      orientation_d_target_ = initial_orientation_.slerp(s, external_orientation_target_);
+      position_d_target_    = hold_position_ + s * (external_position_target_ - hold_position_);
+      orientation_d_target_ = hold_orientation_.slerp(s, external_orientation_target_);
       break;
     }
 

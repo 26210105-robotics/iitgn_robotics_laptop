@@ -4,7 +4,7 @@ Ready-to-use ROS 2 workspaces for the IITGN lab robots. Each robot gets one fold
 
 | Workspace | Robot | Command | Status |
 |---|---|---|---|
-| [`iitgn_franka_ws`](iitgn_franka_ws/README.md) | Franka FR3 | `franka` | ready |
+| [`iitgn_franka_ws`](iitgn_franka_ws/README.md) | Franka FR3 | `franka` | ready: [work instruction](iitgn_franka_ws/WI_franka.md), [manual](iitgn_franka_ws/README_franka.md) |
 | `iitgn_heal_ws` | Addverb Heal | `heal` | planned |
 | `iitgn_dual_arm_ws` | dual arm | `dualarm` | planned |
 

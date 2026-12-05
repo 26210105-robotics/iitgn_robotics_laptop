@@ -1,6 +1,11 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
+#include <mutex>
 #include <string>
+
+#include <Eigen/Dense>
 
 #include <controller_interface/controller_interface.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -30,7 +35,16 @@ class CartesianVelocityController : public controller_interface::ControllerInter
 
   // Subscription for external velocity commands
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr velocity_sub_;
-  geometry_msgs::msg::Twist latest_twist_;
+  geometry_msgs::msg::Twist latest_twist_;      // written by the subscriber (guarded)
+  std::mutex twist_mutex_;
+  std::atomic<int64_t> last_cmd_ns_{0};         // steady-clock time of the last command
+
+  // Velocity actually sent to the robot. Follows commands while they keep coming;
+  // if they stop for kTimeoutS it ramps smoothly to zero (time constant kRampTauS).
+  Eigen::Vector3d v_linear_{Eigen::Vector3d::Zero()};
+  Eigen::Vector3d v_angular_{Eigen::Vector3d::Zero()};
+  static constexpr double kTimeoutS = 0.1;
+  static constexpr double kRampTauS = 0.1;
 
   const bool k_elbow_activated_{false};
 };
